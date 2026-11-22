@@ -51,6 +51,14 @@ License. See the LICENSE.txt file for details.
 The SAS/C 6.58 source code for the application is available on
 GitHub at <https://github.com/deeveon/ShowProc>.
 
+### Building
+
+* **SAS/C 6.58:** in the `src` drawer, run `sc ShowProc.c`. Compiler and
+  linker options come from `SCOPTIONS`.
+* **vbcc (cross-compile):** set `VBCC` to the vbcc install and `NDK32` to
+  the AmigaOS 3.2 NDK, put `$VBCC/bin` in your `PATH`, then run `make` from
+  the project root. The executable is written to `build/ShowProc`.
+
 ## Version History
 
 | Version | Description                                             |

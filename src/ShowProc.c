@@ -11,6 +11,12 @@
 #include <proto/exec.h>
 #include <proto/wb.h>
 
+// vbcc's C library has no stricmp(), so use utility.library's Stricmp()
+#ifdef __VBCC__
+#include <proto/utility.h>
+#define stricmp(a, b) Stricmp((STRPTR)(a), (STRPTR)(b))
+#endif
+
 #include "ShowProc_rev.h"
 #include "ShowProc.h"
 
@@ -558,11 +564,11 @@ BOOL CheckCommandMatch(const BSTR cmd_name, const char* cmd_pat)
 	long	result;
 
 	// Validate parameters
-	if (cmd_name == NULL || cmd_pat == NULL || bstrlen(cmd_name) <= 0 || strlen(cmd_pat) <= 0)
+	if (cmd_name == 0 || cmd_pat == NULL || bstrlen(cmd_name) <= 0 || strlen(cmd_pat) <= 0)
 		return FALSE;
 
 	// Convert the command name from a BSTR to a C string
-	if (bstr2cstr(cmd_name, cmd, sizeof(cmd)) < 0) {
+	if (bstr2cstr(cmd_name, cmd, sizeof(cmd)) == (size_t)-1) {
 		Printf(" %s\n", STR_ERR_GET_CMD);
 		return FALSE;
 	}
@@ -647,7 +653,7 @@ BYTE bstrlen(BSTR bstring)
 
 	// If the BCPL string pointer is NULL or the pointer conversion to C string
 	// failed, return -1
-	if (bstring == NULL || (str = BADDR(bstring)) == NULL)
+	if (bstring == 0 || (str = BADDR(bstring)) == NULL)
 		return -1;
 
 	// Return the length of the BCPL string (first byte is length)
@@ -666,7 +672,7 @@ size_t bstr2cstr(BSTR bstring, char* buffer, size_t bufsize)
 
 	// If the BCPL string pointer is NULL or the pointer
 	// conversion failed, return -1
-	if (bstring == NULL || (str = BADDR(bstring)) == NULL)
+	if (bstring == 0 || (str = BADDR(bstring)) == NULL)
 		return (size_t) -1;
 
 	// Get the length of the BCPL string (first byte is length)
