@@ -9,16 +9,10 @@
 
 #include <proto/dos.h>
 #include <proto/exec.h>
-#include <proto/wb.h>
-
-// vbcc's C library has no stricmp(), so use utility.library's Stricmp()
-#ifdef __VBCC__
-#include <proto/utility.h>
-#define stricmp(a, b) Stricmp((STRPTR)(a), (STRPTR)(b))
-#endif
 
 #include "ShowProc_rev.h"
 #include "ShowProc.h"
+#include "ShowProcCore.h"
 
 // Embed version tag into binary
 const char* version = VERSTAG;
@@ -28,14 +22,11 @@ const char* version = VERSTAG;
 //--------------------------------------------------------------------------------
 int 	ParseCommandLineArgs(Mode* mode, OutFrmt* format, int* start, int* finish, char* cmd_pat);
 BOOL 	SanitizeCommandName(char* cleanName, const char* dirtyName);
-int 	PrintShellProcesses(Mode mode, OutFrmt format, int start, int finish, char* cmd_pat);
-int 	PrintThisProcess(OutFrmt format, int* taskCount);
-int 	PrintTaskList(OutFrmt format, struct List* taskList, int* taskCount);
-BOOL 	CheckCommandMatch(const BSTR bstring, const char* cmd_pat);
-char* 	GetStateName(UBYTE state);
-BOOL 	CheckRequirements(void);
-BYTE 	bstrlen(BSTR bstring);
-size_t 	bstr2cstr(BSTR bstring, char* buffer, size_t bufsize);
+int 	PrintCliEntries(OutFrmt format, int start, int finish);
+int 	PrintSystemEntries(OutFrmt format);
+void	PrintCliEntry(const SPTaskInfo* ti, OutFrmt format);
+void	PrintSystemEntry(const SPTaskInfo* ti, OutFrmt format, int* rc);
+void	PrintTableHeader(OutFrmt format, BOOL isCli);
 
 
 //--------------------------------------------------------------------------------
@@ -49,11 +40,10 @@ int main(void)
 	int		finish = -1;					// Process number to finish with (set later)
  	char	cmd_pat[MAX_CMD_NAME_LEN + 1];	// Command pattern for COMMAND argument
 	BYTE	prev_program_pri = 0;			// Program priority before we change it
-	int		taskCount = 1;					// Number of tasks found
 	int		rc;
 
 	// Check minimum Kickstart & AmigaOS version requirements
-	if (CheckRequirements() == FALSE)
+	if (SPCheckRequirements() == FALSE)
 		return RETURN_FAIL;
 
 	// Set the program name for our own process
@@ -71,9 +61,25 @@ int main(void)
 	// Print out Shell/CLI processes
 	if (mode == MODE_ALL || mode == MODE_CLI)
 	{
-		rc = PrintShellProcesses(mode, format, start, finish, cmd_pat);
-		if (rc != RETURN_OK)
-			goto exit;
+		if (format == FORMAT_COMMAND) {
+			// COMMAND mode: find the first matching CLI & print only its number,
+			// matching the output of STATUS
+			long cliNum = SPFindCliCommand(start, finish, cmd_pat);
+			if (cliNum > 0) {
+				Printf("%2ld\n", cliNum);
+				rc = RETURN_OK;
+			} else {
+				rc = RETURN_WARN;
+			}
+		} else {
+			// Only print section header if we're showing both system & CLI processes
+			if (mode == MODE_ALL)
+				Printf("\n%s\n", STR_CLI_HEADING);
+
+			rc = PrintCliEntries(format, start, finish);
+			if (rc != RETURN_OK)
+				goto exit;
+		}
 	}
 
 	// Print out system tasks/processes
@@ -84,39 +90,7 @@ int main(void)
 		if (mode == MODE_ALL && format != FORMAT_COMMAND)
 			Printf("\n%s\n", STR_SYS_HEADING);
 
-		// Print header based on output format
-		switch (format) {
-			case FORMAT_VERBOSE:
-				Printf(SYS_VERBOSE, SYS_VERBOSE_TOP);
-				Printf(SYS_VERBOSE, SYS_VERBOSE_BOT);
-				Printf(SYS_VERBOSE, SYS_VERBOSE_DIV);
-				break;
-			case FORMAT_TCB:
-				Printf(SYS_TCB, SYS_TCB_TOP);
-				Printf(SYS_TCB, SYS_TCB_BOT);
-				Printf(SYS_TCB, SYS_TCB_DIV);
-				break;
-			case FORMAT_SHORT:
-				Printf(SYS_SHORT, SYS_SHORT_TOP);
-				Printf(SYS_SHORT, SYS_SHORT_BOT);
-				Printf(SYS_SHORT, SYS_SHORT_DIV);
-				break;
-			default:
-				// Shouldn't get here so fail if we do
-				Printf("%s\n", STR_INV_TASK_FMT);
-				return RETURN_FAIL;
-				break;
-		}
-
-		rc = PrintThisProcess(format, &taskCount);
-		if (rc != RETURN_OK)
-			goto exit;
-
-		rc = PrintTaskList(format, &SysBase->TaskReady, &taskCount);
-		if (rc != RETURN_OK)
-			goto exit;
-
-		rc = PrintTaskList(format, &SysBase->TaskWait, &taskCount);
+		rc = PrintSystemEntries(format);
 		if (rc != RETURN_OK)
 			goto exit;
 	}
@@ -184,7 +158,6 @@ int ParseCommandLineArgs(Mode* mode, OutFrmt* format, int* start, int* finish, c
 	if (opts[OPT_COMMAND]) {
 		*mode = MODE_CLI;									// Command search only applies to CLI processes
 		*format = FORMAT_COMMAND;							// Overrides all other formats
-		// *cmd_pat = (char*)opts[OPT_COMMAND];
 		if (!SanitizeCommandName(cmd_pat, (char*)opts[OPT_COMMAND])) {
 			rc = RETURN_FAIL;
 			goto cleanup;
@@ -233,459 +206,253 @@ BOOL SanitizeCommandName(char* cleanName, const char* dirtyName)
 }
 
 
-//-----------------------------------------------------------------------------
-//	Prints information about Shell/CLI processes
-//-----------------------------------------------------------------------------
-int PrintShellProcesses(Mode mode, OutFrmt format, int start, int finish, char* cmd_pat)
+//--------------------------------------------------------------------------------
+//	Prints the table header (top, bottom & divider lines) for the given format.
+//--------------------------------------------------------------------------------
+void PrintTableHeader(OutFrmt format, BOOL isCli)
 {
-	struct 	Process* process;
-	struct 	CommandLineInterface* cli;
-	long 	num;
-	int		rc = RETURN_OK;
-
-	// Only print section header if we're showing both system & CLI processes
-	// and format is not COMMAND
-	if (mode == MODE_ALL && format != FORMAT_COMMAND)
-		Printf("\n%s\n", STR_CLI_HEADING);
-
-	// Print header based on output format
 	switch (format) {
 		case FORMAT_VERBOSE:
-			Printf(CLI_VERBOSE, CLI_VERBOSE_TOP);
-			Printf(CLI_VERBOSE, CLI_VERBOSE_BOT);
-			Printf(CLI_VERBOSE, CLI_VERBOSE_DIV);
+			if (isCli) {
+				Printf(CLI_VERBOSE, CLI_VERBOSE_TOP);
+				Printf(CLI_VERBOSE, CLI_VERBOSE_BOT);
+				Printf(CLI_VERBOSE, CLI_VERBOSE_DIV);
+			} else {
+				Printf(SYS_VERBOSE, SYS_VERBOSE_TOP);
+				Printf(SYS_VERBOSE, SYS_VERBOSE_BOT);
+				Printf(SYS_VERBOSE, SYS_VERBOSE_DIV);
+			}
 			break;
 		case FORMAT_TCB:
-			Printf(CLI_TCB, CLI_TCB_TOP);
-			Printf(CLI_TCB, CLI_TCB_BOT);
-			Printf(CLI_TCB, CLI_TCB_DIV);
+			if (isCli) {
+				Printf(CLI_TCB, CLI_TCB_TOP);
+				Printf(CLI_TCB, CLI_TCB_BOT);
+				Printf(CLI_TCB, CLI_TCB_DIV);
+			} else {
+				Printf(SYS_TCB, SYS_TCB_TOP);
+				Printf(SYS_TCB, SYS_TCB_BOT);
+				Printf(SYS_TCB, SYS_TCB_DIV);
+			}
 			break;
 		case FORMAT_SHORT:
-			Printf(CLI_SHORT, CLI_SHORT_TOP);
-			Printf(CLI_SHORT, CLI_SHORT_BOT);
-			Printf(CLI_SHORT, CLI_SHORT_DIV);
-			break;
-		case FORMAT_COMMAND:
-			// No header for command mode
-			rc = RETURN_WARN;  	// Assume we won't find it
+			if (isCli) {
+				Printf(CLI_SHORT, CLI_SHORT_TOP);
+				Printf(CLI_SHORT, CLI_SHORT_BOT);
+				Printf(CLI_SHORT, CLI_SHORT_DIV);
+			} else {
+				Printf(SYS_SHORT, SYS_SHORT_TOP);
+				Printf(SYS_SHORT, SYS_SHORT_BOT);
+				Printf(SYS_SHORT, SYS_SHORT_DIV);
+			}
 			break;
 		default:
-			// Shouldn't get here so fail if we do
-			rc = RETURN_FAIL;
-			goto end;
+			// Shouldn't get here
 			break;
 	}
+}
 
-	// Per the Amiga DOS library docs, FindCliProc() is normally used with Forbid()
-	Forbid();
-	{
-		// Loop through all the CLIs
-		for (num = start; num <= finish; num++)
-		{
-			// Process struct has the stack size & pointer to the CLI struct
-			process = FindCliProc(num);
 
-			if (process == NULL) {
-				// If the user requested a specific process number, show an error
-				// message. If we're scanning all processes, just skip it.
-				if (start == finish)
-					Printf(" %3.3ld %s\n", num, STR_NO_PROCESS);
-				continue;	// Go to next process
-			}
+//--------------------------------------------------------------------------------
+//	Collects and prints information about Shell/CLI processes
+//--------------------------------------------------------------------------------
+int PrintCliEntries(OutFrmt format, int start, int finish)
+{
+	SPTaskInfo*	entries;
+	UBYTE		aborted = FALSE;
+	int			maxEntries, count, i;
 
-			// Convert BPTR to CommandLineInterface pointer
-			cli = (struct CommandLineInterface*) BADDR((*process).pr_CLI);
+	maxEntries = finish - start + 1;
+	if (maxEntries < 1)
+		maxEntries = 1;
 
-			if (cli == NULL) {
-				Printf(" %s\n", STR_ERR_GET_CLI);
-				continue;	// Go to next process
-			}
+	entries = (SPTaskInfo*)malloc(maxEntries * sizeof(SPTaskInfo));
+	if (entries == NULL) {
+		Printf("%s\n", STR_ERR_NOMEM);
+		return RETURN_FAIL;
+	}
 
-			// If in COMMAND mode, check if the command name matches the user-supplied pattern
-			if (format == FORMAT_COMMAND)
-			{
-				if (CheckCommandMatch(cli->cli_CommandName, cmd_pat) == TRUE) {
-					// Match found, print only the CLI number 
-					// to match the output of STATUS and stop
-					Printf("%2ld\n", num);
-					rc = RETURN_OK;
-					break;	// Exit the for loop
-				}
-				// No match
-				rc = RETURN_WARN;
-				continue;	// Go to next process
-			}
+	// Print table header
+	PrintTableHeader(format, TRUE);
 
-			// CLI number
-			Printf(" %3.3ld", num);
+	// Collect the CLI process info
+	count = SPCollectCli(entries, maxEntries, start, finish, &aborted);
+	if (count < 0) {
+		free(entries);
+		return RETURN_FAIL;
+	}
 
-			// Command name if not TCB format
-			if (format != FORMAT_TCB) {
-				if (bstrlen(cli->cli_CommandName) > 0)
-					Printf(" %-33.33b",	cli->cli_CommandName);		// %b prints BSTR strings (AmigaOS only)
-				else
-					Printf(" %-33.33s",	STR_NO_COMMAND);
-			}
+	// Print each entry
+	for (i = 0; i < count; i++)
+		PrintCliEntry(&entries[i], format);
 
-			// Print the rest of the process details if not SHORT format
-			if (format != FORMAT_SHORT)
-			{
-				// Priority
-				Printf(" %4.4ld", process->pr_Task.tc_Node.ln_Pri);
-				// Global vector
-				Printf(" %4.4ld", process->pr_GlobVec ? *(long*)process->pr_GlobVec : 0);
-				// Stack usage
-				Printf(" %6.6ld", (long)process->pr_Task.tc_SPUpper - (long)process->pr_Task.tc_SPReg);
-				// Total stack size
-				Printf(" %6.6ld", (long)process->pr_Task.tc_SPUpper - (long)process->pr_Task.tc_SPLower);
-				// Failat level
-				Printf(" %4.4ld", cli->cli_FailLevel);
-				// Last return code
-				Printf(" %3.3ld", cli->cli_ReturnCode);
-				// Background process?
-				Printf(" %4.3s", cli->cli_Background  ? STR_YES : STR_NO);
-			}
+	// Check for Ctrl-C break
+	if (aborted)
+		PrintFault(ERROR_BREAK, NULL);
 
-			// End of the line
-			Printf("\n");
+	free(entries);
 
-			// Check for Ctrl-C break
-			if (CheckSignal(SIGBREAKF_CTRL_C)) {
-                PrintFault(ERROR_BREAK, NULL);
-                break;	// Exit the for loop
-			}
+	return RETURN_OK;
+}
+
+
+//--------------------------------------------------------------------------------
+//	Collects and prints information about system tasks & processes
+//--------------------------------------------------------------------------------
+int PrintSystemEntries(OutFrmt format)
+{
+	SPTaskInfo*	entries;
+	UBYTE		aborted = FALSE;
+	int			maxEntries, count, i;
+	int			rc = RETURN_OK;
+
+	// Print table header
+	PrintTableHeader(format, FALSE);
+
+	// Size the buffer for the number of system tasks/processes
+	maxEntries = SPCountSystemTasks();
+	if (maxEntries < 1)
+		maxEntries = 1;
+
+	entries = (SPTaskInfo*)malloc(maxEntries * sizeof(SPTaskInfo));
+	if (entries == NULL) {
+		Printf("%s\n", STR_ERR_NOMEM);
+		return RETURN_FAIL;
+	}
+
+	// Collect the task/process info
+	count = SPCollectSystem(entries, maxEntries, &aborted);
+	if (count < 0) {
+		switch (count) {
+			case SP_ERR_OWN_PROCESS:
+				Printf("%s\n", STR_ERR_GET_OWN_PROC);
+				break;
+			case SP_ERR_OWN_CLI:
+				Printf("%s\n", STR_ERR_GET_CLI);
+				break;
+			case SP_ERR_TASK_LIST:
+			default:
+				Printf("%s\n", STR_INV_TASK_LIST);
+				break;
 		}
+		free(entries);
+		return RETURN_FAIL;
+	}
 
-	} // End Forbid() section
-	Permit();
+	// Print each entry
+	for (i = 0; i < count; i++)
+		PrintSystemEntry(&entries[i], format, &rc);
 
-end:
+	// Check for Ctrl-C break
+	if (aborted)
+		PrintFault(ERROR_BREAK, NULL);
+
+	free(entries);
+
 	return rc;
 }
 
 
 //--------------------------------------------------------------------------------
-//	Prints information about the current process.
+//	Prints a single Shell/CLI process entry.
 //--------------------------------------------------------------------------------
-int PrintThisProcess(OutFrmt format, int* taskCount)
+void PrintCliEntry(const SPTaskInfo* ti, OutFrmt format)
 {
-	struct 	Process* process;
-	struct 	CommandLineInterface* cli;
-	int		rc = RETURN_OK;
-
-	// Get our own process structure
-	process = (struct Process*)FindTask(NULL);
-	if (process == NULL) {
-		Printf("%s\n", STR_ERR_GET_OWN_PROC);
-		return RETURN_FAIL;
+	// Requested process does not exist
+	if (ti->ti_Flags == SP_FLG_NO_PROCESS) {
+		Printf(" %3.3ld %s\n", ti->ti_Num, STR_NO_PROCESS);
+		return;
 	}
 
-	// Convert BPTR to CommandLineInterface pointer
-	cli = (struct CommandLineInterface*) BADDR((*process).pr_CLI);
-	if (cli == NULL) {
-		Printf("%s\n", STR_ERR_GET_CLI);
-		return RETURN_FAIL;
+	// CLI info could not be read
+	if (ti->ti_Flags == SP_FLG_NO_CLI) {
+		Printf(" %s\n", STR_ERR_GET_CLI);
+		return;
 	}
 
-	// Task/Process counter
-	Printf(" %3.3ld", (*taskCount)++);
+	// CLI number
+	Printf(" %3.3ld", ti->ti_Num);
 
-	// Print header based on output format
+	// Command name if not TCB format
 	if (format != FORMAT_TCB) {
-		if (bstrlen(cli->cli_CommandName) > 0) 
-			Printf(" %-35.35b",	cli->cli_CommandName);
+		if (ti->ti_CmdName[0] != '\0')
+			Printf(" %-33.33s", ti->ti_CmdName);
 		else
-			Printf(" %-35.35s", process->pr_Task.tc_Node.ln_Name);
+			Printf(" %-33.33s", STR_NO_COMMAND);
 	}
 
-	// Print the rest of the process details if not SHORT mode
-	if (format != FORMAT_SHORT) 
+	// Print the rest of the process details if not SHORT format
+	if (format != FORMAT_SHORT)
 	{
 		// Priority
-		Printf(" %4.4ld", process->pr_Task.tc_Node.ln_Pri);
-		// Type
-		Printf("  %-2.2s", "P");
-		// CLI number (unless 0 which means not a CLI process)
-		Printf(" %3.3ld", process->pr_TaskNum);
-		// Current state
-		Printf(" %5.5s", GetStateName(process->pr_Task.tc_State));
-		// Used stack size
-		Printf(" %6.6ld", (long)process->pr_Task.tc_SPUpper - (long)process->pr_Task.tc_SPReg);
+		Printf(" %4.4ld", ti->ti_Pri);
+		// Global vector
+		Printf(" %4.4ld", ti->ti_GlobVec);
+		// Stack usage
+		Printf(" %6.6ld", ti->ti_StackUsed);
 		// Total stack size
-		Printf(" %6.6ld", (long)process->pr_Task.tc_SPUpper - (long)process->pr_Task.tc_SPLower);
+		Printf(" %6.6ld", ti->ti_StackSize);
+		// Failat level
+		Printf(" %4.4ld", ti->ti_FailLevel);
+		// Last return code
+		Printf(" %3.3ld", ti->ti_ReturnCode);
+		// Background process?
+		Printf(" %4.3s", ti->ti_Background ? STR_YES : STR_NO);
 	}
 
 	// End of the line
 	Printf("\n");
-
-	return rc;
-}	
+}
 
 
 //--------------------------------------------------------------------------------
-//	Prints information about all tasks & processes in the given task list.
+//	Prints a single system task/process entry.
 //--------------------------------------------------------------------------------
-int PrintTaskList(OutFrmt format, struct List* taskList, int* taskCount)
+void PrintSystemEntry(const SPTaskInfo* ti, OutFrmt format, int* rc)
 {
-	struct 	Node* node;
-	struct 	Task* task;
-	struct 	Process* process;
-	struct 	CommandLineInterface* cli;
-	int 	rc = RETURN_OK;
-
-	if (taskList == NULL) {
-		Printf("%s\n", STR_INV_TASK_LIST);
-		return RETURN_FAIL;
+	// CLI info could not be read
+	if (ti->ti_Flags == SP_FLG_NO_CLI) {
+		Printf(" %3.3ld", ti->ti_Num);
+		Printf(" %s\n", STR_ERR_GET_CLI);
+		Printf("\n");
+		*rc = RETURN_FAIL;
+		return;
 	}
 
-	Forbid();
+	// Unknown node type
+	if (ti->ti_Flags == SP_FLG_BAD_TYPE) {
+		Printf(" %3.3ld", ti->ti_Num);
+		Printf("%s\n", STR_INV_TASK_TYPE);
+		Printf("\n");
+		return;
+	}
+
+	// Task/Process counter
+	Printf(" %3.3ld", ti->ti_Num);
+
+	// Print name if not TCB mode
+	if (format != FORMAT_TCB)
+		Printf(" %-35.35s", SPTaskDisplayName(ti));
+
+	// Print the rest of the process details if not SHORT mode
+	if (format != FORMAT_SHORT)
 	{
-		node = taskList->lh_Head;
-
-		// Traverse the task list
-		while (node->ln_Succ != NULL)
-		{
-			// Task count provides a running count of how many tasks/processes there are
-			Printf(" %3.3ld", (*taskCount)++);
-
-			// Determine what type of node this is (i.e. task or process)
-			switch (node->ln_Type)
-			{
-				case NT_TASK:
-					// Cast the Node pointer to a Task pointer
-					task = (struct Task*)node;
-
-					// Print task name if not TCB mode
-					if (format != FORMAT_TCB)
-						Printf(" %-35.35s", task->tc_Node.ln_Name);
-
-					// Print the rest of the task details if not SHORT mode
-					if (format != FORMAT_SHORT) 
-					{
-						// Priority
-						Printf(" %4.4ld", task->tc_Node.ln_Pri);
-						// Type
-						Printf("  %-2.2s", "T");
-						// CLI number (Tasks never have a CLI number)
-						Printf(" %3.3s", "");
-						// Current state
-						Printf(" %5.5s", GetStateName(task->tc_State));
-						// Stack usage
-						Printf(" %6.6ld", (long)task->tc_SPUpper - (long)task->tc_SPReg);
-						// Total stack size
-						Printf(" %6.6ld", (long)task->tc_SPUpper - (long)task->tc_SPLower);
-					}
-					break;
-
-				case NT_PROCESS:
-					
-					process = (struct Process*)node;
-
-					// Print process name or command name if not TCB mode
-					if (format != FORMAT_TCB)
-					{
-						// TaskNum is 0 if not a CLI process
-						if (process->pr_TaskNum == 0) 
-							Printf(" %-35.35s", process->pr_Task.tc_Node.ln_Name);
-						else
-						{
-							cli = (struct CommandLineInterface*) BADDR((*process).pr_CLI);
-							if (cli == NULL) {
-								Printf(" %s\n", STR_ERR_GET_CLI);
-								rc = RETURN_FAIL;
-								break;	// Exit the switch statement
-							}
-
-							// Print the command name if it exists, otherwise print the task name
-							if (bstrlen(cli->cli_CommandName) > 0) 
-								Printf(" %-35.35b",	cli->cli_CommandName);
-							else
-								Printf(" %-35.35s", process->pr_Task.tc_Node.ln_Name);
-						}
-					}
-
-					if (format != FORMAT_SHORT) 
-					{
-						// Priority
-						Printf(" %4.4ld", process->pr_Task.tc_Node.ln_Pri);
-						// Type
-						Printf("  %-2.2s", "P");
-
-						// CLI number (unless 0 which means not a CLI process)
-						if (process->pr_TaskNum != 0)
-							Printf(" %3.3ld", process->pr_TaskNum);
-						else
-							Printf(" %3.3s", "");
-
-						// Current state
-						Printf(" %5.5s", GetStateName(process->pr_Task.tc_State));
-						// Stack usage
-						Printf(" %6.6ld", (long)process->pr_Task.tc_SPUpper - (long)process->pr_Task.tc_SPReg);
-						// Total stack size
-						Printf(" %6.6ld", (long)process->pr_Task.tc_SPUpper - (long)process->pr_Task.tc_SPLower);
-					}
-					break;
-
-				default:
-					Printf("%s\n", STR_INV_TASK_TYPE);
-					// rc = RETURN_FAIL;
-					break;
-			}
-
-			// End of the line
-			Printf("\n");
-
-			// Move to next task
-			node = node->ln_Succ;
-
-			// Check for Ctrl-C break
-			if (CheckSignal(SIGBREAKF_CTRL_C)) {
-                PrintFault(ERROR_BREAK, NULL);
-                break;	// Exit the for loop
-			}
-		}
-	} // End Forbid() section
-	Permit();
-
-	return rc;
-}
-
-
-//--------------------------------------------------------------------------------
-// Checks if the given command pattern matches the command name.
-// Returns TRUE if it matches, FALSE if it doesn't or if there's an error.
-//--------------------------------------------------------------------------------
-BOOL CheckCommandMatch(const BSTR cmd_name, const char* cmd_pat)
-{
-	// ParsePatternNoCase() docs say to make pattern buffer at least double the
-	// length of the string to match + 2
-	char	pattern[258] = {0};
-	char 	cmd[128] = {0};
-	long	result;
-
-	// Validate parameters
-	if (cmd_name == 0 || cmd_pat == NULL || bstrlen(cmd_name) <= 0 || strlen(cmd_pat) <= 0)
-		return FALSE;
-
-	// Convert the command name from a BSTR to a C string
-	if (bstr2cstr(cmd_name, cmd, sizeof(cmd)) == (size_t)-1) {
-		Printf(" %s\n", STR_ERR_GET_CMD);
-		return FALSE;
+		// Priority
+		Printf(" %4.4ld", ti->ti_Pri);
+		// Type
+		Printf("  %-2.2s", ti->ti_Type == 'P' ? "P" : "T");
+		// CLI number (unless 0 which means not a CLI process)
+		if (ti->ti_CliNum != 0)
+			Printf(" %3.3ld", ti->ti_CliNum);
+		else
+			Printf(" %3.3s", "");
+		// Current state
+		Printf(" %5.5s", SPGetStateName(ti->ti_State));
+		// Used stack size
+		Printf(" %6.6ld", ti->ti_StackUsed);
+		// Total stack size
+		Printf(" %6.6ld", ti->ti_StackSize);
 	}
 
-	// Check if the user-supplied command string contains any wildcards
-	result = ParsePatternNoCase(cmd_pat, pattern, sizeof(pattern));
-
-	// Invalid pattern
-	if (result == -1) {
-		Printf("%s\n", STR_INV_CMD_PAT);
-		return FALSE;
-	}
-
-	// Wildcards found
-	if (result == 1)
-		return MatchPatternNoCase(pattern, cmd);
-	
-	// No wildcards, do a simple string compare
-	if (result == 0)
-		if (stricmp(cmd, cmd_pat) == 0)
-			return TRUE;
-
-	// No match was found
-	return FALSE;
-}
-
-
-//--------------------------------------------------------------------------------
-//	Returns a string representation of the task/process state.
-//--------------------------------------------------------------------------------
-char* GetStateName(UBYTE state)
-{
-	switch (state) {
-		case TS_INVALID:
-			return STR_STATE_INVALID;
-		case TS_ADDED:
-			return STR_STATE_ADDED;
-		case TS_RUN:
-			return STR_STATE_RUN;
-		case TS_READY:
-			return STR_STATE_READY;
-		case TS_WAIT:
-			return STR_STATE_WAIT;
-		case TS_EXCEPT:
-			return STR_STATE_EXCEPT;
-		case TS_REMOVED:
-			return STR_STATE_REMOVED;
-		default:
-			return STR_STATE_UNDEFINED;
-	}
-}
-
-
-//--------------------------------------------------------------------------------
-//	Checks that the Kickstart and Workbench versions meet the minimum requirements.
-//	Returns TRUE if requirements are met, FALSE otherwise.
-//--------------------------------------------------------------------------------
-BOOL CheckRequirements(void)
-{
-	// Check Kickstart version
-	if (SysBase->LibNode.lib_Version < KICKSTART_MIN_VER) {
-		Printf("%s\n", STR_KS_TOO_OLD);
-		return FALSE;
-	}
-
-	// Check Workbench version
-	if (WorkbenchBase->lib_Version < OS_MIN_VER) {
-		Printf("%s\n", STR_OS_TOO_OLD);
-		return FALSE;
-	}
-
-	return TRUE;
-}
-
-
-//--------------------------------------------------------------------------------
-//	Returns the length of a BCPL string or -1 on error.
-//--------------------------------------------------------------------------------
-BYTE bstrlen(BSTR bstring)
-{
-	char* str;
-
-	// If the BCPL string pointer is NULL or the pointer conversion to C string
-	// failed, return -1
-	if (bstring == 0 || (str = BADDR(bstring)) == NULL)
-		return -1;
-
-	// Return the length of the BCPL string (first byte is length)
-	return str[0];
-}
-
-
-//--------------------------------------------------------------------------------
-//	Converts a BCPL string to a C string. 
-//	Returns the length of the converted string or -1 on error.
-//--------------------------------------------------------------------------------
-size_t bstr2cstr(BSTR bstring, char* buffer, size_t bufsize)
-{
-	char* 	str;
-	size_t 	len;
-
-	// If the BCPL string pointer is NULL or the pointer
-	// conversion failed, return -1
-	if (bstring == 0 || (str = BADDR(bstring)) == NULL)
-		return (size_t) -1;
-
-	// Get the length of the BCPL string (first byte is length)
-	len = str[0];
-
-	// Make sure it will fit into the provided buffer
-	if (len >= bufsize)
-		len = bufsize - 1;
-
-	// Copy the string to the buffer and null terminate it
-	memcpy(buffer, str+1, len);
-	buffer[len] = '\0';
-
-	// Return the length of the converted string
-	return len;
+	// End of the line
+	Printf("\n");
 }

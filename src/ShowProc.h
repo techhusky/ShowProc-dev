@@ -87,6 +87,7 @@ typedef enum OutFrmt {
 #define STR_KS_TOO_OLD			"This program requires Kickstart 2.04 or higher"
 #define STR_OS_TOO_OLD			"This program requires AmigaOS 2.04 or higher"
 #define STR_INV_CMD_PAT			"Invalid command pattern"
+#define STR_ERR_NOMEM			"Not enough memory"
 
 //--------------------------------------------------------------------------------
 // CLI table headings
