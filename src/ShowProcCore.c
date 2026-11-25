@@ -20,6 +20,16 @@
 #include "ShowProc.h"
 #include "ShowProcCore.h"
 
+// Stock SAS/C 6.58 headers (NDK 3.9 era) don't pull in exec/execbase.h from
+// proto/exec.h; include it here for the complete ExecBase definition. Newer
+// header chains already include it (same guard), so this is a no-op there.
+#include <exec/execbase.h>
+
+// Stock SAS/C 6.58 headers only declare SysBase when __USE_SYSBASE is defined.
+// Declare it here so the core builds with either header generation; identical
+// extern declarations in newer headers are compatible with this one.
+extern struct ExecBase *SysBase;
+
 //--------------------------------------------------------------------------------
 // Function prototypes
 //--------------------------------------------------------------------------------
@@ -95,7 +105,7 @@ const char* SPTaskDisplayName(const SPTaskInfo* ti)
 // Checks if the given command pattern matches the command name.
 // Returns TRUE if it matches, FALSE if it doesn't or if there's an error.
 //--------------------------------------------------------------------------------
-BOOL SPCmdMatch(const BSTR cmd_name, const char* cmd_pat)
+BOOL SPCmdMatch(BSTR cmd_name, const char* cmd_pat)
 {
 	// ParsePatternNoCase() docs say to make pattern buffer at least double the
 	// length of the string to match + 2
@@ -114,7 +124,7 @@ BOOL SPCmdMatch(const BSTR cmd_name, const char* cmd_pat)
 	}
 
 	// Check if the user-supplied command string contains any wildcards
-	result = ParsePatternNoCase(cmd_pat, pattern, sizeof(pattern));
+	result = ParsePatternNoCase((char*)cmd_pat, pattern, sizeof(pattern));
 
 	// Invalid pattern
 	if (result == -1) {
