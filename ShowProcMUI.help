@@ -1,0 +1,98 @@
+    NAME
+        ShowProcMUI - MUI graphical front end for ShowProc. Lists
+        information about tasks and processes in a windowed interface.
+
+    FORMAT
+        ShowProcMUI [ALL|SYS=SYSTEM|CLI=SHELL]
+
+    TEMPLATE
+        ALL/S,CLI=SHELL/S,SYS=SYSTEM/S
+
+    PATH
+        C:ShowProcMUI
+
+    FUNCTION
+        ShowProcMUI displays currently running tasks and processes in a
+        MUI window, using the same task/process collection logic as the
+        console-based ShowProc command. Each entry is shown with its
+        number, name, priority, type, CLI number (where applicable),
+        state, and stack usage.
+
+        The list can be reloaded at any time with the Refresh button.
+
+    REQUIREMENTS
+        AmigaOS 2.04 or higher (Kickstart 37) and MUI 3.8 or higher.
+        ShowProcMUI is built with vbcc.
+
+    OPTIONS
+        ALL
+            Shows all tasks and processes. In the graphical version
+            this shows the same view as SYSTEM.
+
+        SYSTEM or SYS (default)
+            Shows information about all tasks and processes.
+
+        CLI=SHELL
+            Shows information about Shell/CLI processes only.
+
+        The display can also be switched between all tasks/processes
+        and Shell/CLI processes only by selecting the "CLI Only"
+        item in the ShowProc menu.
+
+    MENUS
+        The ShowProc menu provides program information and options.
+
+            About
+                Displays the program version, project link, copyright
+                and contributions.
+
+            About MUI
+                Displays MUI's standard about box.
+
+            CLI Only
+                Checkable item. When checked, only Shell/CLI processes
+                are shown; when unchecked, all tasks and processes are
+                shown. The list is reloaded immediately.
+
+            Quit
+                Exits ShowProcMUI.
+
+        The Task menu acts on the currently selected entry in the
+        list.
+
+            Kill
+                Removes the selected task from the system after a
+                confirmation prompt. AmigaOS has no safe way to kill
+                another task, so use with care. Tasks that hold
+                resources may leave the system unstable.
+
+            Send Break
+                Sends a Ctrl-C break signal to the selected task, the
+                same signal the BREAK command sends to a Shell/CLI
+                process. Tasks that handle break signals shut down
+                through their normal path; tasks that don't will ignore
+                it. The list refreshes automatically shortly after the
+                break is sent.
+
+    BUTTONS
+        Refresh
+            Reloads the task/process list.
+
+        Quit
+            Exits ShowProcMUI.
+
+    EXAMPLES
+        1) Open ShowProcMUI showing all tasks and processes.
+
+           1> ShowProcMUI
+
+        2) Open ShowProcMUI showing only Shell/CLI processes.
+
+           1> ShowProcMUI CLI
+
+        3) Switch between views from the ShowProc menu: select
+           "CLI Only" to show only Shell/CLI processes, or uncheck it
+           to return to the full list.
+
+    SEE ALSO
+        ShowProc, STATUS, BREAK
