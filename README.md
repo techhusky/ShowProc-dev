@@ -4,6 +4,8 @@
 tasks & processes. It is intended to be a replacement for the
 AmigaOS `status` command.
 
+A MUI-based graphical version, `ShowProcMUI`, is also included.
+
 ## Improvements over `status`
 
 * Displays information about all tasks and process by default
@@ -19,11 +21,27 @@ AmigaOS `status` command.
   * Last return code
   * Whether or not it is a background process
 
+## ShowProcMUI
+
+`ShowProcMUI` is a MUI-based graphical front end for ShowProc. It
+displays the same task/process information in a windowed,
+multi-column list.
+
+* Requires MUI 3.8 or higher
+* Run `ShowProcMUI CLI=SHELL` to show only Shell/CLI processes
+  (the default is all tasks and processes)
+  view toggle and Quit
+* The Task menu can kill the selected task (after a confirmation
+  prompt) or send it a break signal, refreshing automatically
+* See `ShowProcMUI.help` for full documentation
+
 ## Requirements
 
 * AmigaOS/Kickstart 2.04 (V37) or above (m68k only)
 * In order to display the full information properly, a Shell/CLI
   window that is at least 80 characters in width is needed.
+* The MUI front end (`ShowProcMUI`) additionally requires MUI 3.8
+  or higher.
 
 ### Tested configurations
 
@@ -36,10 +54,12 @@ AmigaOS `status` command.
 ## Installation Instructions
 
 1. Copy the `ShowProc` executable to the `SYS:C` drawer or another
-   location in your system's PATH.
-2. The `ShowProc.help` file can be integrated into the AmigaOS 3.2
-   help system by copying it to the `HELP:English/Sys/Commands`
-   drawer. Otherwise, copy it to whatever location you prefer.
+   location in your system's PATH. The MUI version, `ShowProcMUI`,
+   can be installed the same way.
+2. The `ShowProc.help` and `ShowProcMUI.help` files can be integrated
+   into the AmigaOS 3.2 help system by copying them to the
+   `HELP:English/Sys/Commands` drawer. Otherwise, copy them to
+   whatever location you prefer.
 
 ## License
 
@@ -48,16 +68,18 @@ License. See the LICENSE.txt file for details.
 
 ## Source Code
 
-The SAS/C 6.58 source code for the application is available on
-GitHub at <https://github.com/deeveon/ShowProc>.
+The source code for the application is available on GitHub at
+<https://github.com/deeveon/ShowProc>.
 
 ### Building
 
-* **SAS/C 6.58:** in the `src` drawer, run `sc ShowProc.c`. Compiler and
-  linker options come from `SCOPTIONS`.
-* **vbcc (cross-compile):** set `VBCC` to the vbcc install and `NDK32` to
-  the AmigaOS 3.2 NDK, put `$VBCC/bin` in your `PATH`, then run `make` from
-  the project root. The executable is written to `build/ShowProc`.
+* **SAS/C 6.58:** in the `src` drawer, run
+  `sc ShowProc.c ShowProcCore.c`. Compiler and linker options come
+  from `SCOPTIONS`. (The MUI front end is only built with vbcc.)
+* **vbcc (cross-compile):** set `VBCC` to the vbcc install, `NDK32` to
+  the AmigaOS 3.2 NDK and `MUISDK` to the MUI 3.8 SDK, put `$VBCC/bin`
+  in your `PATH`, then run `make` from the project root. The executables
+  are written to `build/ShowProc` and `build/ShowProcMUI`.
 
 ## Version History
 
