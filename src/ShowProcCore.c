@@ -324,18 +324,17 @@ int SPCollectSystem(SPTaskInfo* entries, int maxEntries, UBYTE* aborted)
 	if (process == NULL)
 		return SP_ERR_OWN_PROCESS;
 
-	// Convert BPTR to CommandLineInterface pointer
-	if (BADDR(process->pr_CLI) == NULL)
-		return SP_ERR_OWN_CLI;
-
 	Forbid();
 	{
-		// First entry is this process
+		// First entry is this process.  A Workbench-launched process has no
+		// CLI (pr_CLI == NULL); that is not an error, so mark it no-CLI like
+		// any other non-CLI process instead of failing the whole collection.
 		ti = &entries[count++];
 		memset(ti, 0, sizeof(SPTaskInfo));
 		ti->ti_Num = count;
 		fillProcessCommon(ti, process);
-		fillCliInfo(ti, process);
+		if (fillCliInfo(ti, process) == FALSE)
+			ti->ti_Flags = SP_FLG_NO_CLI;
 
 		// Traverse the ready & wait task lists
 		for (i = 0; i < 2 && !stop; i++)

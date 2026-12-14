@@ -20,9 +20,21 @@
 
         The list can be reloaded at any time with the Refresh button.
 
+        Clicking on a column title sorts the list by that column, with
+        an arrow marking the sort direction. Clicking the same title
+        again reverses the direction. Clicking a title while holding
+        the qualifier key (Shift by default, configurable in the NList
+        preferences) sets a secondary sort key.
+
+        Right-clicking in the list opens a context menu with the
+        Task menu actions (Kill and Send Break) for the selected
+        entry.
+
     REQUIREMENTS
-        AmigaOS 2.04 or higher (Kickstart 37) and MUI 3.8 or higher.
-        ShowProcMUI is built with vbcc.
+        AmigaOS 2.04 or higher (Kickstart 37), MUI 3.8 or higher and
+        the NList class library (NList.mcc and NListview.mcc, e.g.
+        from the NList package by Gilles Masson). ShowProcMUI is built
+        with vbcc.
 
     OPTIONS
         ALL

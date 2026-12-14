@@ -27,7 +27,11 @@ A MUI-based graphical version, `ShowProcMUI`, is also included.
 displays the same task/process information in a windowed,
 multi-column list.
 
-* Requires MUI 3.8 or higher
+* Requires MUI 3.8 or higher and the NList class library
+  (`NList.mcc`/`NListview.mcc` in `MUI:Classes`)
+* Column titles are clickable to sort the list; clicking a title
+  again reverses the direction and a qualified click (Shift by
+  default) sets a secondary sort key
 * Run `ShowProcMUI CLI=SHELL` to show only Shell/CLI processes
   (the default is all tasks and processes)
   view toggle and Quit
@@ -41,7 +45,8 @@ multi-column list.
 * In order to display the full information properly, a Shell/CLI
   window that is at least 80 characters in width is needed.
 * The MUI front end (`ShowProcMUI`) additionally requires MUI 3.8
-  or higher.
+  or higher and the NList class library (`NList.mcc`/`NListview.mcc`,
+  e.g. from the NList package on Aminet).
 
 ### Tested configurations
 
@@ -77,9 +82,10 @@ The source code for the application is available on GitHub at
   `sc ShowProc.c ShowProcCore.c`. Compiler and linker options come
   from `SCOPTIONS`. (The MUI front end is only built with vbcc.)
 * **vbcc (cross-compile):** set `VBCC` to the vbcc install, `NDK32` to
-  the AmigaOS 3.2 NDK and `MUISDK` to the MUI 3.8 SDK, put `$VBCC/bin`
-  in your `PATH`, then run `make` from the project root. The executables
-  are written to `build/ShowProc` and `build/ShowProcMUI`.
+  the AmigaOS 3.2 NDK, `MUISDK` to the MUI 3.8 SDK and `NLLIB` to the
+  NList developer files, put `$VBCC/bin` in your `PATH`, then run
+  `make` from the project root. The executables are written to
+  `build/ShowProc` and `build/ShowProcMUI`.
 
 ## Version History
 

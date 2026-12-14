@@ -429,9 +429,9 @@ void PrintSystemEntry(const SPTaskInfo* ti, OutFrmt format, int* rc)
 	// Task/Process counter
 	Printf(" %3.3ld", ti->ti_Num);
 
-	// Print name if not TCB mode
+	// Print name if not TCB mode (33 matches the header's name column)
 	if (format != FORMAT_TCB)
-		Printf(" %-35.35s", SPTaskDisplayName(ti));
+		Printf(" %-33.33s", SPTaskDisplayName(ti));
 
 	// Print the rest of the process details if not SHORT mode
 	if (format != FORMAT_SHORT)
