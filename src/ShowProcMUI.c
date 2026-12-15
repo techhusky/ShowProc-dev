@@ -665,7 +665,7 @@ static struct NewMenu ctxMenuData[] = {
 static void ShowAbout(void)
 {
 	static char aboutFormat[] =
-		"ShowProc\n"
+		VERS "\n"
 		"Process & task monitor for AmigaOS\n"
 		"\n"
 		"Project: https://github.com/deeveon/ShowProc\n"

@@ -26,7 +26,11 @@ HDRS        := $(SRCDIR)/ShowProc.h $(SRCDIR)/ShowProcCore.h $(SRCDIR)/ShowProc_
 CFLAGS  ?= -c99 -O2 -size -sc -sd
 LIBS    := -lamigas -lautos -lvcs
 
-.PHONY: all clean check-env check-mui check-nlist
+VER     := $(shell sed -n 's/^#define[[:space:]]*VERSION[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(SRCDIR)/ShowProc_rev.h)
+REV     := $(shell sed -n 's/^#define[[:space:]]*REVISION[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(SRCDIR)/ShowProc_rev.h)
+ZIP     := ShowProc-$(VER).$(REV).zip
+
+.PHONY: all clean zip-pkg check-env check-mui check-nlist
 
 all: $(TARGET) $(TARGET_GUI)
 
@@ -49,6 +53,13 @@ check-mui:
 
 check-nlist:
 	@test -d "$(NLLIB)/Developer/C/include/mui" || { echo "NLLIB is not set or has no Developer/C/include/mui dir"; exit 1; }
+
+zip-pkg: all
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	mkdir -p "$$tmp/ShowProc"; \
+	cp $(OUTDIR)/* ShowProc.help ShowProcMUI.help ShowProcMUI.info README.md "$$tmp/ShowProc/"; \
+	(cd "$$tmp" && zip -qr "$(CURDIR)/$(ZIP)" ShowProc); \
+	echo "Created $(ZIP)"
 
 clean:
 	rm -rf $(OUTDIR)

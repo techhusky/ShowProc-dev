@@ -1,18 +1,18 @@
 VERSION		EQU	37
-REVISION	EQU	3
+REVISION	EQU	4
 
 DATE	MACRO
-		dc.b '11.23.2026'
+		dc.b '12.14.2026'
 		ENDM
 
 VERS	MACRO
-		dc.b 'ShowProc 37.3'
+		dc.b 'ShowProc 37.4'
 		ENDM
 
 VSTRING	MACRO
-		dc.b 'ShowProc 37.3 (11.23.2026)',13,10,0
+		dc.b 'ShowProc 37.4 (12.14.2026)',13,10,0
 		ENDM
 
 VERSTAG	MACRO
-		dc.b 0,'$VER: ShowProc 37.3 (11.23.2026)',0
+		dc.b 0,'$VER: ShowProc 37.4 (12.14.2026)',0
 		ENDM
